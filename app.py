@@ -56,18 +56,31 @@ st.markdown('<p class="sub-header">Transform AI-generated or formal text into na
 with st.sidebar:
     st.header("⚙️ Settings")
     
+    # API Key input (for OpenAI models)
+    openai_api_key = st.text_input(
+        "OpenAI API Key (for GPT models)",
+        type="password",
+        help="Get your API key from https://platform.openai.com/api-keys. Leave empty to use Hugging Face models.",
+        placeholder="sk-..."
+    )
+    
+    if openai_api_key:
+        st.session_state.openai_api_key = openai_api_key
+    
     # Model selection
     model_options = {
-        "Flan-T5 Large (Recommended)": "google/flan-t5-large",
-        "Flan-T5 Base (Faster)": "google/flan-t5-base",
-        "Flan-T5 XL (Best Quality)": "google/flan-t5-xl",
+        "GPT-3.5 Turbo (Recommended - Best Quality)": "gpt-3.5-turbo",
+        "GPT-4 (Best Quality, Slower)": "gpt-4",
+        "GPT-4 Turbo": "gpt-4-turbo-preview",
+        "Flan-T5 Large (Free, Local)": "google/flan-t5-large",
+        "Flan-T5 Base (Free, Faster)": "google/flan-t5-base",
     }
     
     selected_model = st.selectbox(
         "Select Model",
         options=list(model_options.keys()),
         index=0,
-        help="Larger models provide better quality but are slower"
+        help="GPT models provide best quality. Flan-T5 is free but requires local download."
     )
     
     # Tone selection
@@ -104,9 +117,9 @@ with st.sidebar:
     
     st.markdown("### 🔧 Technical Details")
     st.markdown("""
-    - **Model**: Flan-T5 (Instruction-tuned for paraphrasing)
+    - **Models**: GPT-3.5/4 (OpenAI) or Flan-T5 (Hugging Face)
     - **Grammar**: LanguageTool
-    - **Framework**: Hugging Face Transformers
+    - **Quality**: GPT models provide best results
     """)
 
 # Main content area
@@ -141,17 +154,33 @@ with col2:
             # Load model if not already loaded or if model changed
             current_model_name = model_options[selected_model]
             model_changed = (st.session_state.get('current_model') != current_model_name)
+            api_key_changed = (st.session_state.get('openai_api_key') != openai_api_key)
             
-            if not st.session_state.model_loaded or st.session_state.humanizer is None or model_changed:
-                with st.spinner("🔄 Loading model (this may take a minute on first run)..."):
+            if not st.session_state.model_loaded or st.session_state.humanizer is None or model_changed or api_key_changed:
+                # Check if OpenAI model needs API key
+                if current_model_name.startswith("gpt") and not openai_api_key:
+                    st.error("❌ OpenAI API key required for GPT models!")
+                    st.info("💡 Enter your OpenAI API key above, or select a Hugging Face model (free, local).")
+                    st.stop()
+                
+                with st.spinner("🔄 Loading model (this may take a minute on first run for local models)..."):
                     try:
-                        st.session_state.humanizer = create_humanizer(model_name=current_model_name, debug=False)
+                        api_key_to_use = openai_api_key if current_model_name.startswith("gpt") else None
+                        st.session_state.humanizer = create_humanizer(
+                            model_name=current_model_name, 
+                            api_key=api_key_to_use,
+                            debug=False
+                        )
                         st.session_state.model_loaded = True
                         st.session_state.current_model = current_model_name
+                        st.session_state.openai_api_key = openai_api_key
                         st.success("✅ Model loaded successfully!")
                     except Exception as e:
                         st.error(f"❌ Error loading model: {e}")
-                        st.error("💡 Try selecting a smaller model (Base) or check your internet connection.")
+                        if current_model_name.startswith("gpt"):
+                            st.error("💡 Check your OpenAI API key and make sure it's valid.")
+                        else:
+                            st.error("💡 Try selecting a smaller model (Base) or check your internet connection.")
                         st.stop()
             
             # Process text
